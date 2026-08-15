@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Money Ledger</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/recharts@2/umd/Recharts.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+  body { margin: 0; }
+  .font-display { font-family: 'Manrope', system-ui, sans-serif; }
+  .font-num { font-family: 'Manrope', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  input[type=number] { -moz-appearance: textfield; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .animate-spin { animation: spin 1s linear infinite; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useCallback, useRef } = React;
+const {
+  AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
+} = Recharts;
+
+// ---------- storage polyfill (localStorage instead of Claude's window.storage) ----------
+window.storage = window.storage || {
+  get: async (key) => {
+    const v = localStorage.getItem(key);
+    if (v === null) return null;
+    return { key, value: v, shared: false };
+  },
+  set: async (key, value) => {
+    localStorage.setItem(key, value);
+    return { key, value, shared: false };
+  },
+};
+
+// ---------- lightweight local icon set (replaces lucide-react for standalone use) ----------
+function svgIcon(paths) {
+  return function Icon({ className, style }) {
+    return (
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} style={style}>
+        {paths}
+      </svg>
+    );
+  };
+}
+
+const Plus = svgIcon(<><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></>);
+const Trash2 = svgIcon(<><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /><path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2" /></>);
+const ChevronLeft = svgIcon(<polyline points="15 18 9 12 15 6" />);
+const ChevronRight = svgIcon(<polyline points="9 18 15 12 9 6" />);
+const Copy = svgIcon(<><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></>);
+const TrendingUp = svgIcon(<><polyline points="23 6 13.5 15.5 8.5 10.5 1 18" /><polyline points="17 6 23 6 23 12" /></>);
+const TrendingDown = svgIcon(<><polyline points="23 18 13.5 8.5 8.5 13.5 1 6" /><polyline points="17 18 23 18 23 12" /></>);
+const Minus = svgIcon(<line x1="5" y1="12" x2="19" y2="12" />);
+const Loader2 = svgIcon(<path d="M21 12a9 9 0 1 1-6.219-8.56" />);
+const ArrowDownLeft = svgIcon(<><line x1="17" y1="7" x2="7" y2="17" /><polyline points="7 11 7 17 13 17" /></>);
+const ArrowUpRight = svgIcon(<><line x1="7" y1="17" x2="17" y2="7" /><polyline points="11 7 17 7 17 13" /></>);
+const Landmark = svgIcon(<><line x1="3" y1="22" x2="21" y2="22" /><line x1="6" y1="18" x2="6" y2="11" /><line x1="10" y1="18" x2="10" y2="11" /><line x1="14" y1="18" x2="14" y2="11" /><line x1="18" y1="18" x2="18" y2="11" /><polygon points="12 2 21 8 3 8" /></>);
+const Receipt = svgIcon(<><rect x="4" y="2" width="16" height="20" rx="1" /><line x1="8" y1="7" x2="16" y2="7" /><line x1="8" y1="11" x2="16" y2="11" /><line x1="8" y1="15" x2="13" y2="15" /></>);
+const ShoppingBag = svgIcon(<><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" /><line x1="3" y1="6" x2="21" y2="6" /><path d="M16 10a4 4 0 0 1-8 0" /></>);
+const PiggyBank = svgIcon(<><ellipse cx="11" cy="13" rx="9" ry="6" /><circle cx="17" cy="12" r="1" /><path d="M20 12h2v3h-2" /><line x1="7" y1="19" x2="7" y2="22" /><line x1="15" y1="19" x2="15" y2="22" /><line x1="4" y1="8" x2="6" y2="6" /></>);
+const CircleDollarSign = svgIcon(<><circle cx="12" cy="12" r="10" /><line x1="12" y1="6" x2="12" y2="18" /><path d="M15 9.5c0-1.4-1.3-2.5-3-2.5s-3 1.1-3 2.5 1.3 2 3 2.5 3 1.1 3 2.5-1.3 2.5-3 2.5-3-1.1-3-2.5" /></>);
+const Wifi = svgIcon(<><path d="M5 13a10 10 0 0 1 14 0" /><path d="M8.5 16.5a5 5 0 0 1 7 0" /><circle cx="12" cy="20" r="1" /></>);
+const LineChart = svgIcon(<><path d="M3 3v18h18" /><path d="M18 9l-5 5-4-4-4 4" /></>);
+
+// ---------- helpers ----------
+const CURRENCY = "SAR";
+const CATEGORY_COLORS = {
+  "Deductions": "#7C5CFC",
+  "Bills": "#F59E0B",
+  "Variable": "#FB7185",
+  "Savings": "#14B8A6",
+  "Other": "#64748B",
+};
+const CATEGORY_ICONS = {
+  "Deductions": Landmark,
+  "Bills": Receipt,
+  "Variable": ShoppingBag,
+  "Savings": PiggyBank,
+  "Other": CircleDollarSign,
+};
+const CATEGORY_ORDER = ["Deductions", "Bills", "Variable", "Savings", "Other"];
+
+function monthKey(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+function monthLabel(key) {
+  const [y, m] = key.split("-").map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+}
+function shiftMonth(key, delta) {
+  const [y, m] = key.split("-").map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return monthKey(d);
+}
+function fmt(n) {
+  const v = Number(n) || 0;
+  return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+}
+function uid() {
+  return Math.random().toString(36).slice(2, 10);
+}
+function emptyMonth() {
+  return { income: [], expenses: [], savings: [], investments: [] };
+}
+function acct(name, amount) {
+  return { id: uid(), name, amount };
+}
+// Recurring income common to every seeded month
+function baseIncome(extra = []) {
+  return [
+    { id: uid(), name: "Salary", amount: 16065 },
+    { id: uid(), name: "CLA", amount: 7830 },
+    { id: uid(), name: "CLA wife", amount: 3915 },
+    { id: uid(), name: "Transportation", amount: 1500 },
+    ...extra,
+  ];
+}
+function deductions() {
+  return [
+    { id: uid(), name: "ETP Thrift plan saving", amount: 1606, category: "Deductions" },
+    { id: uid(), name: "ETP loan repay", amount: 2761, category: "Deductions" },
+    { id: uid(), name: "GOSI", amount: 1837, category: "Deductions" },
+    { id: uid(), name: "SANID", amount: 153, category: "Deductions" },
+    { id: uid(), name: "Loan", amount: 1835, category: "Deductions" },
+    { id: uid(), name: "Family box", amount: 500, category: "Deductions" },
+  ];
+}
+function bill(name, amount) {
+  return { id: uid(), name, amount, category: "Bills" };
+}
+function variable(name, amount) {
+  return { id: uid(), name, amount, category: "Variable" };
+}
+
+// Real history rebuilt from the uploaded sheet (April26 / May26 / June26)
+function seedHistory() {
+  return {
+    "2026-04": {
+      income: baseIncome(),
+      expenses: [
+        ...deductions(),
+        bill("Rent", 9000),
+        bill("Tax", 1000),
+        bill("Internet", 220),
+        bill("Electricity", 300),
+        bill("GYM", 150),
+        bill("Amazon", 46),
+        bill("Mobily", 200),
+        bill("Adobe", 150),
+        bill("iCloud+", 50),
+        bill("Google One", 8),
+        bill("ChatGPT", 90),
+        bill("Notion", 50),
+        bill("Netflix", 35),
+        bill("LiquidText", 33),
+        variable("Groceries", 1500),
+        variable("Coffees", 1000),
+        variable("Restaurants", 3000),
+        variable("Transport", 500),
+        variable("Me stuff", 1000),
+        variable("Razan stuff", 1000),
+      ],
+      savings: [acct("HSBC", 66000), acct("Rajhi", 42000)],
+      investments: [acct("Stocks", 97000), acct("Box", 165000)],
+    },
+    "2026-05": {
+      income: baseIncome(),
+      expenses: [
+        ...deductions(),
+        bill("Rent", 9000),
+        bill("Tax", 1000),
+        bill("Internet", 220),
+        bill("Electricity", 1000),
+        bill("GYM", 150),
+        bill("Amazon", 46),
+        bill("Mobily", 200),
+        bill("Adobe", 150),
+        bill("iCloud+", 50),
+        bill("Google One", 8),
+        bill("ChatGPT", 90),
+        bill("LiquidText", 33),
+        bill("Quillbot", 100),
+        bill("Sahm", 95),
+        variable("Groceries", 1500),
+        variable("Coffees", 1000),
+        variable("Restaurants", 3500),
+        variable("Me stuff", 1000),
+        variable("Razan stuff", 1000),
+      ],
+      savings: [acct("HSBC", 72340), acct("Rajhi", 49148)],
+      investments: [acct("Stocks", 99375), acct("Box", 165000)],
+    },
+    "2026-06": {
+      income: baseIncome(),
+      expenses: [
+        ...deductions(),
+        bill("Rent", 9000),
+        bill("Tax", 1000),
+        bill("Internet", 220),
+        bill("Electricity", 1000),
+        bill("GYM", 150),
+        bill("Amazon", 46),
+        bill("Mobily", 200),
+        bill("Adobe", 107),
+        bill("iCloud+", 50),
+        bill("Google One", 8),
+        bill("ChatGPT", 90),
+        bill("Quillbot", 100),
+        bill("Claude", 91),
+        variable("Groceries", 2000),
+        variable("Restaurants", 3000),
+        variable("Me stuff", 1000),
+        variable("Razan stuff", 1000),
+      ],
+      savings: [acct("HSBC", 65000), acct("Rajhi", 45000)],
+      investments: [acct("Stocks", 240000)],
+    },
+  };
+}
+
+function totalOf(arr) {
+  return arr.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+}
+
+// ---------- storage ----------
+const STORAGE_KEY = "money-ledger-months";
+
+function App() {
+  const [data, setData] = useState(null);
+  const [currentKey, setCurrentKey] = useState(monthKey(new Date()));
+  const [status, setStatus] = useState("loading");
+  const saveTimer = useRef(null);
+
+  useEffect(() => {
+    (async () => {
+      let parsed = {};
+      try {
+        const res = await window.storage.get(STORAGE_KEY, false);
+        if (res && res.value) parsed = JSON.parse(res.value);
+      } catch (e) {
+        parsed = {};
+      }
+
+      if (Object.keys(parsed).length === 0) {
+        parsed = seedHistory();
+        try {
+          await window.storage.set(STORAGE_KEY, JSON.stringify(parsed), false);
+        } catch (e) {}
+      }
+
+      const keys = Object.keys(parsed).sort();
+      if (keys.length > 0) {
+        const todayKey = monthKey(new Date());
+        setCurrentKey(parsed[todayKey] ? todayKey : keys[keys.length - 1]);
+      }
+
+      setData(parsed);
+      setStatus("ready");
+    })();
+  }, []);
+
+  const persist = useCallback((next) => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(async () => {
+      try {
+        await window.storage.set(STORAGE_KEY, JSON.stringify(next), false);
+      } catch (e) {}
+    }, 400);
+  }, []);
+
+  const updateData = useCallback(
+    (updater) => {
+      setData((prev) => {
+        const base = prev || {};
+        const next = typeof updater === "function" ? updater(base) : updater;
+        persist(next);
+        return next;
+      });
+    },
+    [persist]
+  );
+
+  if (status === "loading" || !data) {
+    return (
+      <div className="min-h-screen bg-[#EEF1F7] flex items-center justify-center">
+        <Loader2 className="w-6 h-6 text-[#2350C9] animate-spin" />
+      </div>
+    );
+  }
+
+  return (
+    <Ledger
+      data={data}
+      currentKey={currentKey}
+      setCurrentKey={setCurrentKey}
+      updateData={updateData}
+    />
+  );
+}
+
+function Ledger({ data, currentKey, setCurrentKey, updateData }) {
+  const month = data[currentKey] || emptyMonth();
+  const prevKey = shiftMonth(currentKey, -1);
+  const prevMonth = data[prevKey];
+  const isCurrentEmpty = month.income.length === 0 && month.expenses.length === 0;
+
+  const totalIncome = totalOf(month.income);
+  const totalExpenses = totalOf(month.expenses);
+  const remaining = totalIncome - totalExpenses;
+
+  const prevIncome = prevMonth ? totalOf(prevMonth.income) : null;
+  const prevExpenses = prevMonth ? totalOf(prevMonth.expenses) : null;
+  const prevRemaining = prevMonth ? prevIncome - prevExpenses : null;
+
+  const totalSavings = totalOf(month.savings || []);
+  const totalInvestments = totalOf(month.investments || []);
+  const netWorth = totalSavings + totalInvestments;
+  const prevSavings = prevMonth ? totalOf(prevMonth.savings || []) : null;
+  const prevInvestments = prevMonth ? totalOf(prevMonth.investments || []) : null;
+  const prevNetWorth = prevMonth ? prevSavings + prevInvestments : null;
+
+  function setMonth(mutator) {
+    updateData((prev) => {
+      const cur = prev[currentKey] || emptyMonth();
+      const nextMonth = mutator(cur);
+      return { ...prev, [currentKey]: nextMonth };
+    });
+  }
+
+  function copyLastMonth() {
+    if (!prevMonth) return;
+    setMonth(() => ({
+      income: prevMonth.income.map((i) => ({ ...i, id: uid() })),
+      expenses: prevMonth.expenses.map((i) => ({ ...i, id: uid() })),
+      savings: (prevMonth.savings || []).map((i) => ({ ...i, id: uid() })),
+      investments: (prevMonth.investments || []).map((i) => ({ ...i, id: uid() })),
+    }));
+  }
+
+  function addSaving() {
+    setMonth((m) => ({ ...m, savings: [...(m.savings || []), { id: uid(), name: "", amount: 0 }] }));
+  }
+  function updateSaving(id, patch) {
+    setMonth((m) => ({ ...m, savings: (m.savings || []).map((i) => (i.id === id ? { ...i, ...patch } : i)) }));
+  }
+  function removeSaving(id) {
+    setMonth((m) => ({ ...m, savings: (m.savings || []).filter((i) => i.id !== id) }));
+  }
+
+  function addInvestment() {
+    setMonth((m) => ({ ...m, investments: [...(m.investments || []), { id: uid(), name: "", amount: 0 }] }));
+  }
+  function updateInvestment(id, patch) {
+    setMonth((m) => ({ ...m, investments: (m.investments || []).map((i) => (i.id === id ? { ...i, ...patch } : i)) }));
+  }
+  function removeInvestment(id) {
+    setMonth((m) => ({ ...m, investments: (m.investments || []).filter((i) => i.id !== id) }));
+  }
+
+  function addIncome() {
+    setMonth((m) => ({ ...m, income: [...m.income, { id: uid(), name: "", amount: 0 }] }));
+  }
+  function updateIncome(id, patch) {
+    setMonth((m) => ({
+      ...m,
+      income: m.income.map((i) => (i.id === id ? { ...i, ...patch } : i)),
+    }));
+  }
+  function removeIncome(id) {
+    setMonth((m) => ({ ...m, income: m.income.filter((i) => i.id !== id) }));
+  }
+
+  function addExpense(category) {
+    setMonth((m) => ({
+      ...m,
+      expenses: [...m.expenses, { id: uid(), name: "", amount: 0, category: category || "Variable" }],
+    }));
+  }
+  function updateExpense(id, patch) {
+    setMonth((m) => ({
+      ...m,
+      expenses: m.expenses.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+    }));
+  }
+  function removeExpense(id) {
+    setMonth((m) => ({ ...m, expenses: m.expenses.filter((e) => e.id !== id) }));
+  }
+
+  // trend: last up to 6 months including current, chronological
+  const trendKeys = [];
+  let k = currentKey;
+  for (let i = 0; i < 6; i++) {
+    trendKeys.unshift(k);
+    k = shiftMonth(k, -1);
+  }
+  const trendData = trendKeys
+    .filter((tk) => data[tk])
+    .map((tk) => ({
+      name: monthLabel(tk).split(" ")[0].slice(0, 3),
+      Income: totalOf(data[tk].income),
+      Expenses: totalOf(data[tk].expenses),
+    }));
+
+  // category breakdown for current month
+  const byCategory = {};
+  month.expenses.forEach((e) => {
+    const cat = e.category || "Other";
+    byCategory[cat] = (byCategory[cat] || 0) + (Number(e.amount) || 0);
+  });
+  const categoryList = Object.keys(byCategory).sort((a, b) => byCategory[b] - byCategory[a]);
+
+  return (
+    <div className="min-h-screen bg-[#EEF1F7] text-[#0F172A]" style={{ fontFamily: "'Inter', system-ui, sans-serif" }}>
+      <div className="max-w-md mx-auto px-4 pb-16 pt-6">
+        {/* Header */}
+        <div className="flex items-center justify-between mb-5">
+          <h1 className="font-display font-extrabold text-xl tracking-tight">Money Ledger</h1>
+          <span className="text-[10px] font-semibold uppercase tracking-widest text-[#2350C9] bg-[#E1E9FB] rounded-full px-2.5 py-1">{CURRENCY}</span>
+        </div>
+
+        {/* Month nav pill */}
+        <div className="flex items-center justify-center gap-1 mb-4">
+          <button
+            onClick={() => setCurrentKey(shiftMonth(currentKey, -1))}
+            className="p-1.5 rounded-full bg-white shadow-sm border border-[#E4E8F1] active:scale-95 transition"
+            aria-label="Previous month"
+          >
+            <ChevronLeft className="w-4 h-4 text-[#475569]" />
+          </button>
+          <span className="text-sm font-semibold text-[#334155] px-3">{monthLabel(currentKey)}</span>
+          <button
+            onClick={() => setCurrentKey(shiftMonth(currentKey, 1))}
+            className="p-1.5 rounded-full bg-white shadow-sm border border-[#E4E8F1] active:scale-95 transition"
+            aria-label="Next month"
+          >
+            <ChevronRight className="w-4 h-4 text-[#475569]" />
+          </button>
+        </div>
+
+        {isCurrentEmpty && (
+          <div className="text-center bg-white border border-[#E4E8F1] rounded-2xl p-4 mb-4 shadow-sm">
+            <p className="text-sm text-[#64748B] mb-3">Nothing logged for {monthLabel(currentKey)} yet.</p>
+            {prevMonth && (
+              <button
+                onClick={copyLastMonth}
+                className="flex items-center gap-1.5 bg-[#2350C9] text-white text-sm font-semibold px-4 py-2 rounded-full active:scale-95 transition mx-auto"
+              >
+                <Copy className="w-3.5 h-3.5" /> Copy {monthLabel(prevKey).split(" ")[0]}
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Hero balance card - bank card styling */}
+        <div
+          className="relative overflow-hidden rounded-[28px] p-6 mb-4 shadow-lg"
+          style={{ background: "linear-gradient(135deg, #0B1A45 0%, #17307A 55%, #2F5FD1 100%)" }}
+        >
+          <div className="absolute -top-10 -right-10 w-40 h-40 rounded-full bg-white/10 blur-2xl" />
+          <div className="absolute -bottom-14 -left-10 w-40 h-40 rounded-full bg-white/5 blur-2xl" />
+
+          <div className="relative flex items-center justify-between mb-8">
+            <div className="w-9 h-7 rounded-md bg-gradient-to-br from-[#F4D77A] to-[#C99A2E] relative overflow-hidden">
+              <div className="absolute inset-0 border border-black/10 rounded-md" />
+              <div className="absolute top-1/2 left-0 right-0 h-px bg-black/15" />
+              <div className="absolute left-1/2 top-0 bottom-0 w-px bg-black/15" />
+            </div>
+            <Wifi className="w-4 h-4 text-white/50 rotate-90" />
+          </div>
+
+          <p className="relative text-[11px] uppercase tracking-widest text-white/60 mb-1">Available this month</p>
+          <p className={`relative font-num text-4xl font-extrabold text-white`}>
+            {remaining < 0 ? "-" : ""}{fmt(Math.abs(remaining))} <span className="text-base font-semibold text-white/60">{CURRENCY}</span>
+          </p>
+
+          <div className="relative flex items-center justify-between mt-6">
+            <span className="text-xs text-white/50">{monthLabel(currentKey)}</span>
+            {prevRemaining !== null && <Delta value={remaining} prev={prevRemaining} onDark />}
+          </div>
+        </div>
+
+        {/* Income / Expenses cards */}
+        <div className="grid grid-cols-2 gap-3 mb-6">
+          <SummaryCard label="Income" value={totalIncome} prev={prevIncome} color="#16A34A" bg="#DCFCE7" Icon={ArrowDownLeft} />
+          <SummaryCard label="Expenses" value={totalExpenses} prev={prevExpenses} color="#DC2626" bg="#FEE2E2" Icon={ArrowUpRight} invertDelta />
+        </div>
+
+        {/* Category breakdown */}
+        {categoryList.length > 0 && (
+          <div className="mb-6">
+            <SectionTitle>Spending categories</SectionTitle>
+            <div className="bg-white border border-[#E4E8F1] rounded-2xl p-4 space-y-4 shadow-sm">
+              {categoryList.map((cat) => {
+                const val = byCategory[cat];
+                const pct = totalExpenses ? Math.round((val / totalExpenses) * 100) : 0;
+                const color = CATEGORY_COLORS[cat] || CATEGORY_COLORS.Other;
+                const Icon = CATEGORY_ICONS[cat] || CircleDollarSign;
+                return (
+                  <div key={cat} className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ backgroundColor: color + "1A" }}>
+                      <Icon className="w-4 h-4" style={{ color }} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex justify-between text-xs mb-1">
+                        <span className="font-medium text-[#334155]">{cat}</span>
+                        <span className="font-num text-[#64748B]">{fmt(val)} {CURRENCY} · {pct}%</span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-[#EEF1F7] overflow-hidden">
+                        <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: color }} />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Trend chart */}
+        {trendData.length > 1 && (
+          <div className="mb-6">
+            <SectionTitle>Last {trendData.length} months</SectionTitle>
+            <div className="bg-white border border-[#E4E8F1] rounded-2xl p-3 pt-4 shadow-sm">
+              <ResponsiveContainer width="100%" height={170}>
+                <AreaChart data={trendData}>
+                  <defs>
+                    <linearGradient id="incomeGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#16A34A" stopOpacity={0.35} />
+                      <stop offset="100%" stopColor="#16A34A" stopOpacity={0} />
+                    </linearGradient>
+                    <linearGradient id="expenseGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#DC2626" stopOpacity={0.3} />
+                      <stop offset="100%" stopColor="#DC2626" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#EEF1F7" vertical={false} />
+                  <XAxis dataKey="name" tick={{ fill: "#94A3B8", fontSize: 11 }} axisLine={{ stroke: "#E4E8F1" }} tickLine={false} />
+                  <YAxis tick={{ fill: "#94A3B8", fontSize: 10 }} axisLine={false} tickLine={false} width={36} />
+                  <Tooltip
+                    contentStyle={{ background: "#FFFFFF", border: "1px solid #E4E8F1", borderRadius: 10, fontSize: 12 }}
+                    labelStyle={{ color: "#0F172A", fontWeight: 600 }}
+                    formatter={(v) => [`${fmt(v)} ${CURRENCY}`]}
+                  />
+                  <Area type="monotone" dataKey="Income" stroke="#16A34A" strokeWidth={2} fill="url(#incomeGrad)" />
+                  <Area type="monotone" dataKey="Expenses" stroke="#DC2626" strokeWidth={2} fill="url(#expenseGrad)" />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        )}
+
+        {/* Income list */}
+        <div className="mb-6">
+          <div className="flex items-center justify-between mb-2">
+            <SectionTitle noMargin>Income</SectionTitle>
+            <button onClick={addIncome} className="flex items-center gap-1 text-xs text-[#2350C9] font-semibold">
+              <Plus className="w-3.5 h-3.5" /> Add
+            </button>
+          </div>
+          <div className="bg-white border border-[#E4E8F1] rounded-2xl divide-y divide-[#EEF1F7] shadow-sm">
+            {month.income.length === 0 && (
+              <p className="text-sm text-[#94A3B8] px-4 py-4">No income entries yet.</p>
+            )}
+            {month.income.map((item) => (
+              <Row
+                key={item.id}
+                item={item}
+                isIncome
+                onChangeName={(v) => updateIncome(item.id, { name: v })}
+                onChangeAmount={(v) => updateIncome(item.id, { amount: v })}
+                onRemove={() => removeIncome(item.id)}
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* Expenses list */}
+        <div className="mb-6">
+          <div className="flex items-center justify-between mb-2">
+            <SectionTitle noMargin>Expenses</SectionTitle>
+            <AddExpenseMenu onAdd={addExpense} />
+          </div>
+          <div className="bg-white border border-[#E4E8F1] rounded-2xl divide-y divide-[#EEF1F7] shadow-sm">
+            {month.expenses.length === 0 && (
+              <p className="text-sm text-[#94A3B8] px-4 py-4">No expense entries yet.</p>
+            )}
+            {month.expenses.map((item) => (
+              <Row
+                key={item.id}
+                item={item}
+                showCategory
+                onChangeName={(v) => updateExpense(item.id, { name: v })}
+                onChangeAmount={(v) => updateExpense(item.id, { amount: v })}
+                onChangeCategory={(v) => updateExpense(item.id, { category: v })}
+                onRemove={() => removeExpense(item.id)}
+              />
+            ))}
+          </div>
+        </div>
+
+        <p className="text-center text-[11px] text-[#94A3B8] mt-2 mb-8">
+          Saved automatically in your browser (localStorage) on this device.
+        </p>
+
+        {/* Divider between budget and net worth */}
+        <div className="flex items-center gap-3 mb-4">
+          <div className="h-px flex-1 bg-[#DDE3EE]" />
+          <span className="text-[10px] uppercase tracking-widest text-[#94A3B8] font-semibold">Not part of monthly budget</span>
+          <div className="h-px flex-1 bg-[#DDE3EE]" />
+        </div>
+
+        {/* Net worth hero */}
+        <div className="bg-white border border-[#E4E8F1] rounded-2xl p-5 mb-5 shadow-sm">
+          <div className="flex items-center justify-between mb-1">
+            <p className="text-[11px] uppercase tracking-widest text-[#94A3B8]">Total savings & investments</p>
+            <div className="w-7 h-7 rounded-full bg-[#EDE9FE] flex items-center justify-center">
+              <LineChart className="w-3.5 h-3.5 text-[#7C3AED]" />
+            </div>
+          </div>
+          <p className="font-num text-2xl font-bold text-[#0F172A]">
+            {fmt(netWorth)} <span className="text-sm font-medium text-[#94A3B8]">{CURRENCY}</span>
+          </p>
+          {prevNetWorth !== null && <Delta value={netWorth} prev={prevNetWorth} small />}
+        </div>
+
+        {/* Savings accounts */}
+        <div className="mb-6">
+          <div className="flex items-center justify-between mb-2">
+            <SectionTitle noMargin>Savings accounts</SectionTitle>
+            <button onClick={addSaving} className="flex items-center gap-1 text-xs text-[#2350C9] font-semibold">
+              <Plus className="w-3.5 h-3.5" /> Add
+            </button>
+          </div>
+          <div className="bg-white border border-[#E4E8F1] rounded-2xl divide-y divide-[#EEF1F7] shadow-sm">
+            {(month.savings || []).length === 0 && (
+              <p className="text-sm text-[#94A3B8] px-4 py-4">No savings accounts yet.</p>
+            )}
+            {(month.savings || []).map((item) => (
+              <AccountRow
+                key={item.id}
+                item={item}
+                Icon={PiggyBank}
+                color="#14B8A6"
+                onChangeName={(v) => updateSaving(item.id, { name: v })}
+                onChangeAmount={(v) => updateSaving(item.id, { amount: v })}
+                onRemove={() => removeSaving(item.id)}
+              />
+            ))}
+          </div>
+          {totalSavings > 0 && (
+            <p className="text-right text-xs text-[#64748B] mt-1.5 pr-1 font-num">Total: {fmt(totalSavings)} {CURRENCY}</p>
+          )}
+        </div>
+
+        {/* Investments */}
+        <div className="mb-6">
+          <div className="flex items-center justify-between mb-2">
+            <SectionTitle noMargin>Investments</SectionTitle>
+            <button onClick={addInvestment} className="flex items-center gap-1 text-xs text-[#2350C9] font-semibold">
+              <Plus className="w-3.5 h-3.5" /> Add
+            </button>
+          </div>
+          <div className="bg-white border border-[#E4E8F1] rounded-2xl divide-y divide-[#EEF1F7] shadow-sm">
+            {(month.investments || []).length === 0 && (
+              <p className="text-sm text-[#94A3B8] px-4 py-4">No investments yet.</p>
+            )}
+            {(month.investments || []).map((item) => (
+              <AccountRow
+                key={item.id}
+                item={item}
+                Icon={LineChart}
+                color="#7C3AED"
+                onChangeName={(v) => updateInvestment(item.id, { name: v })}
+                onChangeAmount={(v) => updateInvestment(item.id, { amount: v })}
+                onRemove={() => removeInvestment(item.id)}
+              />
+            ))}
+          </div>
+          {totalInvestments > 0 && (
+            <p className="text-right text-xs text-[#64748B] mt-1.5 pr-1 font-num">Total: {fmt(totalInvestments)} {CURRENCY}</p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SectionTitle({ children, noMargin }) {
+  return (
+    <h2 className={`font-display text-xs font-bold uppercase tracking-widest text-[#64748B] ${noMargin ? "" : "mb-2"}`}>
+      {children}
+    </h2>
+  );
+}
+
+function SummaryCard({ label, value, prev, color, bg, Icon, invertDelta }) {
+  return (
+    <div className="bg-white border border-[#E4E8F1] rounded-2xl p-4 shadow-sm">
+      <div className="flex items-center gap-2 mb-2">
+        <div className="w-7 h-7 rounded-full flex items-center justify-center" style={{ backgroundColor: bg }}>
+          <Icon className="w-3.5 h-3.5" style={{ color }} />
+        </div>
+        <p className="text-[11px] uppercase tracking-widest text-[#94A3B8]">{label}</p>
+      </div>
+      <p className="font-num text-lg font-bold text-[#0F172A]">
+        {fmt(value)} <span className="text-xs font-medium text-[#94A3B8]">{CURRENCY}</span>
+      </p>
+      {prev !== null && prev !== undefined && <Delta value={value} prev={prev} invert={invertDelta} small />}
+    </div>
+  );
+}
+
+function Delta({ value, prev, invert, small, onDark }) {
+  if (prev === 0 && value === 0) return null;
+  const diff = value - prev;
+  const pct = prev !== 0 ? Math.round((diff / Math.abs(prev)) * 100) : null;
+  const goodDirection = invert ? diff < 0 : diff > 0;
+  const flat = diff === 0;
+  const color = onDark
+    ? "#FFFFFF"
+    : flat ? "#94A3B8" : goodDirection ? "#16A34A" : "#DC2626";
+  const Icon = flat ? Minus : diff > 0 ? TrendingUp : TrendingDown;
+  const pillBg = onDark ? "rgba(255,255,255,0.14)" : "transparent";
+  return (
+    <div
+      className={`inline-flex items-center gap-1 rounded-full ${onDark ? "px-2.5 py-1" : small ? "mt-1" : "mt-2"}`}
+      style={{ color, backgroundColor: pillBg }}
+    >
+      <Icon className="w-3 h-3" />
+      <span className={small ? "text-[10px]" : "text-xs"}>
+        {flat ? "same as last month" : `${pct !== null ? Math.abs(pct) + "%" : fmt(Math.abs(diff))} vs last month`}
+      </span>
+    </div>
+  );
+}
+
+function Row({ item, showCategory, isIncome, onChangeName, onChangeAmount, onChangeCategory, onRemove }) {
+  const catColor = showCategory ? CATEGORY_COLORS[item.category] || CATEGORY_COLORS.Other : "#16A34A";
+  const CatIcon = showCategory ? CATEGORY_ICONS[item.category] || CircleDollarSign : ArrowDownLeft;
+  return (
+    <div className="flex items-center gap-3 px-3 py-2.5">
+      <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0" style={{ backgroundColor: catColor + "1A" }}>
+        <CatIcon className="w-3.5 h-3.5" style={{ color: catColor }} />
+      </div>
+      <div className="flex-1 min-w-0">
+        <input
+          value={item.name}
+          onChange={(e) => onChangeName(e.target.value)}
+          placeholder="Name"
+          className="w-full bg-transparent text-sm font-medium outline-none placeholder-[#94A3B8] mb-0.5"
+        />
+        {showCategory && (
+          <select
+            value={item.category || "Other"}
+            onChange={(e) => onChangeCategory(e.target.value)}
+            className="bg-transparent text-[11px] outline-none"
+            style={{ color: catColor }}
+          >
+            {CATEGORY_ORDER.map((c) => (
+              <option key={c} value={c} className="bg-white text-[#0F172A]">
+                {c}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      <input
+        type="number"
+        value={item.amount === 0 ? "" : item.amount}
+        onChange={(e) => onChangeAmount(e.target.value === "" ? 0 : parseFloat(e.target.value))}
+        placeholder="0"
+        className={`w-24 bg-transparent text-sm text-right outline-none placeholder-[#94A3B8] font-num font-semibold ${isIncome ? "text-[#16A34A]" : "text-[#0F172A]"}`}
+      />
+      <button onClick={onRemove} className="p-1.5 text-[#CBD5E1] hover:text-[#DC2626] transition" aria-label="Remove">
+        <Trash2 className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  );
+}
+
+function AccountRow({ item, Icon, color, onChangeName, onChangeAmount, onRemove }) {
+  return (
+    <div className="flex items-center gap-3 px-3 py-2.5">
+      <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0" style={{ backgroundColor: color + "1A" }}>
+        <Icon className="w-3.5 h-3.5" style={{ color }} />
+      </div>
+      <input
+        value={item.name}
+        onChange={(e) => onChangeName(e.target.value)}
+        placeholder="Account name"
+        className="flex-1 min-w-0 bg-transparent text-sm font-medium outline-none placeholder-[#94A3B8]"
+      />
+      <input
+        type="number"
+        value={item.amount === 0 ? "" : item.amount}
+        onChange={(e) => onChangeAmount(e.target.value === "" ? 0 : parseFloat(e.target.value))}
+        placeholder="0"
+        className="w-28 bg-transparent text-sm text-right outline-none placeholder-[#94A3B8] font-num font-semibold text-[#0F172A]"
+      />
+      <button onClick={onRemove} className="p-1.5 text-[#CBD5E1] hover:text-[#DC2626] transition" aria-label="Remove">
+        <Trash2 className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  );
+}
+
+function AddExpenseMenu({ onAdd }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative">
+      <button onClick={() => setOpen((o) => !o)} className="flex items-center gap-1 text-xs text-[#2350C9] font-semibold">
+        <Plus className="w-3.5 h-3.5" /> Add
+      </button>
+      {open && (
+        <div className="absolute right-0 z-10 mt-1 bg-white border border-[#E4E8F1] rounded-xl overflow-hidden shadow-lg">
+          {CATEGORY_ORDER.map((c) => {
+            const Icon = CATEGORY_ICONS[c];
+            return (
+              <button
+                key={c}
+                onClick={() => {
+                  onAdd(c);
+                  setOpen(false);
+                }}
+                className="flex items-center gap-2 w-full text-left px-4 py-2 text-xs hover:bg-[#F5F7FB] whitespace-nowrap"
+                style={{ color: CATEGORY_COLORS[c] }}
+              >
+                <Icon className="w-3.5 h-3.5" /> {c}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const root = ReactDOM.createRoot(document.getElementById("root"));
+root.render(<App />);
+</script>
+</body>
+</html>
